@@ -91,6 +91,12 @@ struct pvr_queue {
 	struct list_head node;
 
 	/**
+	 * @reset_node: Used to add the queue to pvr_device::queues::resetting
+	 * while a hard reset has it stopped.
+	 */
+	struct list_head reset_node;
+
+	/**
 	 * @in_flight_job_count: Number of jobs submitted to the CCCB that
 	 * have not been processed yet.
 	 */
