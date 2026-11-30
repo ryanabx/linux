@@ -8,6 +8,7 @@
 
 #include <linux/kref.h>
 #include <linux/types.h>
+#include <linux/workqueue.h>
 
 #include <drm/drm_gem.h>
 #include <drm/gpu_scheduler.h>
@@ -53,6 +54,12 @@ struct pvr_job {
 	 * and the fragment job should point to the geometry job it's paired with.
 	 */
 	struct pvr_job *paired_job;
+
+	/**
+	 * @free_work: Drops the scheduler's references to the job once it is
+	 * done, outside the scheduler's free_job path.
+	 */
+	struct work_struct free_work;
 
 	/** @cccb_fence: Fence used to wait for CCCB space. */
 	struct dma_fence *cccb_fence;

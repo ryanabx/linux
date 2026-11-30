@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 /* Copyright (c) 2023 Imagination Technologies Ltd. */
 
+#include <drm/drm_drv.h>
 #include <drm/drm_managed.h>
 #include <drm/gpu_scheduler.h>
 #include <linux/overflow.h>
@@ -875,6 +876,13 @@ pvr_queue_timedout_job(struct drm_sched_job *s_job)
 
 	dev_err(sched->dev, "Job timeout\n");
 
+	/*
+	 * A hard reset stops and restarts every queue with reset_sem held for
+	 * writing. Hold it for reading, so the reset and this handler never
+	 * stop or start the same queue at the same time.
+	 */
+	down_read(&pvr_dev->reset_sem);
+
 	/* Before we stop the scheduler, make sure the queue is out of any list, so
 	 * any call to pvr_queue_update_active_state_locked() that might happen
 	 * until the scheduler is really stopped doesn't end up re-inserting the
@@ -913,7 +921,23 @@ pvr_queue_timedout_job(struct drm_sched_job *s_job)
 
 	drm_sched_start(sched, 0);
 
+	up_read(&pvr_dev->reset_sem);
+
 	return DRM_GPU_SCHED_STAT_RESET;
+}
+
+static void pvr_queue_put_job(struct pvr_job *job)
+{
+	if (job->type == DRM_PVR_JOB_TYPE_FRAGMENT && job->paired_job)
+		pvr_job_put(job->paired_job);
+
+	job->paired_job = NULL;
+	pvr_job_put(job);
+}
+
+static void pvr_queue_free_job_work(struct work_struct *w)
+{
+	pvr_queue_put_job(container_of(w, struct pvr_job, free_work));
 }
 
 /**
@@ -923,14 +947,25 @@ pvr_queue_timedout_job(struct drm_sched_job *s_job)
 static void pvr_queue_free_job(struct drm_sched_job *sched_job)
 {
 	struct pvr_job *job = container_of(sched_job, struct pvr_job, base);
+	struct pvr_device *pvr_dev = job->pvr_dev;
+	int idx;
 
 	drm_sched_job_cleanup(sched_job);
 
-	if (job->type == DRM_PVR_JOB_TYPE_FRAGMENT && job->paired_job)
-		pvr_job_put(job->paired_job);
-
-	job->paired_job = NULL;
-	pvr_job_put(job);
+	/*
+	 * Dropping the last job reference can release a HWRT dataset or a
+	 * context, which takes reset_sem. free_job runs from drm_sched_stop(),
+	 * which the timeout handler and a hard reset call with reset_sem held,
+	 * so drop the references from sched_wq instead. Once the device is
+	 * unplugged sched_wq may be gone: drop them here, as before.
+	 */
+	if (drm_dev_enter(from_pvr_device(pvr_dev), &idx)) {
+		INIT_WORK(&job->free_work, pvr_queue_free_job_work);
+		queue_work(pvr_dev->sched_wq, &job->free_work);
+		drm_dev_exit(idx);
+	} else {
+		pvr_queue_put_job(job);
+	}
 }
 
 static const struct drm_sched_backend_ops pvr_queue_sched_ops = {
