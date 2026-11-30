@@ -4,6 +4,26 @@
 #include <drm/drm_managed.h>
 #include <drm/gpu_scheduler.h>
 #include <linux/overflow.h>
+#include <linux/delay.h>
+#include <linux/moduleparam.h>
+
+#include "pvr_power.h"
+
+/* LOCAL DEBUG (notes/PVR-TIMEOUT-RESET-2026-11-29.md); never send. */
+static bool pvr_dbg_skip_kick;
+module_param_named(dbg_skip_kick, pvr_dbg_skip_kick, bool, 0644);
+MODULE_PARM_DESC(dbg_skip_kick, "DEBUG: don't kick the next single job, so it times out (one-shot)");
+static unsigned int pvr_dbg_tmo_reset_hold_ms;
+module_param_named(dbg_tmo_reset_hold_ms, pvr_dbg_tmo_reset_hold_ms, uint, 0644);
+MODULE_PARM_DESC(dbg_tmo_reset_hold_ms,
+		 "DEBUG: on a job timeout, start a hard reset and sleep this long between stopping and restarting the queue");
+static struct pvr_device *pvr_dbg_reset_dev;
+static void pvr_dbg_reset_fn(struct work_struct *w)
+{
+	pr_warn("powervr: LOCAL DEBUG: hard reset from the job timeout handler\n");
+	pvr_power_reset(pvr_dbg_reset_dev, true);
+}
+static DECLARE_WORK(pvr_dbg_reset_work, pvr_dbg_reset_fn);
 
 #include "pvr_cccb.h"
 #include "pvr_context.h"
@@ -807,9 +827,12 @@ static struct dma_fence *pvr_queue_run_job(struct drm_sched_job *sched_job)
 		struct pvr_queue *queue = container_of(job->base.sched,
 						       struct pvr_queue, scheduler);
 
-		pvr_cccb_send_kccb_kick(pvr_dev, &queue->cccb,
-					pvr_context_get_fw_addr(job->ctx) + queue->ctx_offset,
-					job->hwrt);
+		if (xchg(&pvr_dbg_skip_kick, false))
+			pr_warn("powervr: LOCAL DEBUG: not kicking job %u\n", job->id);
+		else
+			pvr_cccb_send_kccb_kick(pvr_dev, &queue->cccb,
+						pvr_context_get_fw_addr(job->ctx) + queue->ctx_offset,
+						job->hwrt);
 
 		trace_pvr_job_submit_fw(job);
 	}
@@ -890,6 +913,14 @@ pvr_queue_timedout_job(struct drm_sched_job *s_job)
 	mutex_unlock(&pvr_dev->queues.lock);
 
 	drm_sched_stop(sched, s_job);
+
+	if (pvr_dbg_tmo_reset_hold_ms) {
+		pvr_dbg_reset_dev = pvr_dev;
+		schedule_work(&pvr_dbg_reset_work);
+		pr_warn("powervr: LOCAL DEBUG: timeout handler holding %u ms\n",
+			pvr_dbg_tmo_reset_hold_ms);
+		msleep(pvr_dbg_tmo_reset_hold_ms);
+	}
 
 	/* Re-assign job parent fences. */
 	list_for_each_entry(job, &sched->pending_list, base.list) {
