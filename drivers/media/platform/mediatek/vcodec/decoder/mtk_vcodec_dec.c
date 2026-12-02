@@ -703,6 +703,9 @@ static int vidioc_vdec_g_fmt(struct file *file, void *priv,
 		 */
 		q_data->sizeimage[0] = ctx->picinfo.fb_sz[0];
 		q_data->sizeimage[1] = ctx->picinfo.fb_sz[1];
+		/* one buffer: chroma after luma */
+		if (q_data->fmt->num_planes == 1)
+			q_data->sizeimage[0] += ctx->picinfo.fb_sz[1];
 		q_data->bytesperline[0] = ctx->last_decoded_picinfo.buf_w;
 		q_data->bytesperline[1] = ctx->last_decoded_picinfo.buf_w;
 		q_data->coded_width = ctx->picinfo.buf_w;
