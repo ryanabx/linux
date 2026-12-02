@@ -161,6 +161,8 @@ struct mt7615_phy {
 	struct ieee80211_vif *monitor_vif;
 
 	u8 n_beacon_vif;
+	bool beacon_drop;
+	bool other_bss_rx;
 
 	u32 rxfilter;
 	u64 omac_mask;
@@ -529,6 +531,7 @@ int mt7615_mcu_set_roc(struct mt7615_phy *phy, struct ieee80211_vif *vif,
 int mt7615_init_debugfs(struct mt7615_dev *dev);
 int mt7615_mcu_wait_response(struct mt7615_dev *dev, int cmd, int seq);
 
+void mt7615_mac_update_beacon_drop(struct mt7615_phy *phy);
 int mt7615_mac_set_beacon_filter(struct mt7615_phy *phy,
 				 struct ieee80211_vif *vif,
 				 bool enable);

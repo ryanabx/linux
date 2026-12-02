@@ -2262,12 +2262,30 @@ stop:
 	return 0;
 }
 
+/* Drop other BSSs' beacons while a station is associated, unless a
+ * beaconing interface is up or mac80211 asks for other BSSs' frames.
+ * mt7615_configure_filter() writes phy->rxfilter to MT_WF_RFCR as a
+ * whole, so the bit is kept there too.
+ */
+void mt7615_mac_update_beacon_drop(struct mt7615_phy *phy)
+{
+	struct mt7615_dev *dev = phy->dev;
+	bool ext_phy = phy != &dev->phy;
+
+	if (phy->beacon_drop && !phy->n_beacon_vif && !phy->other_bss_rx)
+		phy->rxfilter |= MT_WF_RFCR_DROP_OTHER_BEACON;
+	else
+		phy->rxfilter &= ~MT_WF_RFCR_DROP_OTHER_BEACON;
+
+	mt76_rmw(dev, MT_WF_RFCR(ext_phy), MT_WF_RFCR_DROP_OTHER_BEACON,
+		 phy->rxfilter & MT_WF_RFCR_DROP_OTHER_BEACON);
+}
+
 int mt7615_mac_set_beacon_filter(struct mt7615_phy *phy,
 				 struct ieee80211_vif *vif,
 				 bool enable)
 {
 	struct mt7615_dev *dev = phy->dev;
-	bool ext_phy = phy != &dev->phy;
 	int err;
 
 	if (!mt7615_firmware_offload(dev))
@@ -2277,15 +2295,13 @@ int mt7615_mac_set_beacon_filter(struct mt7615_phy *phy,
 	if (err)
 		return err;
 
-	if (phy->n_beacon_vif) {
+	if (phy->n_beacon_vif)
 		vif->driver_flags &= ~IEEE80211_VIF_BEACON_FILTER;
-		mt76_clear(dev, MT_WF_RFCR(ext_phy),
-			   MT_WF_RFCR_DROP_OTHER_BEACON);
-	} else {
+	else
 		vif->driver_flags |= IEEE80211_VIF_BEACON_FILTER;
-		mt76_set(dev, MT_WF_RFCR(ext_phy),
-			 MT_WF_RFCR_DROP_OTHER_BEACON);
-	}
+
+	phy->beacon_drop = enable;
+	mt7615_mac_update_beacon_drop(phy);
 
 	return 0;
 }

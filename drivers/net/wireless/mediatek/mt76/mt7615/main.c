@@ -255,8 +255,7 @@ static int mt7615_add_interface(struct ieee80211_hw *hw,
 	/* a beaconing vif wants other BSSs' beacons and no runtime PM */
 	if (mt7615_vif_sends_beacons(vif)) {
 		phy->n_beacon_vif++;
-		mt76_clear(dev, MT_WF_RFCR(ext_phy),
-			   MT_WF_RFCR_DROP_OTHER_BEACON);
+		mt7615_mac_update_beacon_drop(phy);
 	}
 out:
 	mt7615_mutex_release(dev);
@@ -288,8 +287,10 @@ static void mt7615_remove_interface(struct ieee80211_hw *hw,
 
 	mt7615_mcu_add_dev_info(phy, vif, false);
 
-	if (mt7615_vif_sends_beacons(vif))
+	if (mt7615_vif_sends_beacons(vif)) {
 		phy->n_beacon_vif--;
+		mt7615_mac_update_beacon_drop(phy);
+	}
 
 	rcu_assign_pointer(dev->mt76.wcid[idx], NULL);
 
@@ -539,8 +540,9 @@ static void mt7615_configure_filter(struct ieee80211_hw *hw,
 			   MT_WF_RFCR_DROP_UNWANTED_CTL |
 			   MT_WF_RFCR_DROP_STBC_MULTI);
 
-	if (phy->n_beacon_vif || !mt7615_firmware_offload(dev))
-		phy->rxfilter &= ~MT_WF_RFCR_DROP_OTHER_BEACON;
+	phy->other_bss_rx = !!(*total_flags & (FIF_OTHER_BSS |
+						FIF_BCN_PRBRESP_PROMISC));
+	mt7615_mac_update_beacon_drop(phy);
 
 	MT76_FILTER(OTHER_BSS, MT_WF_RFCR_DROP_OTHER_TIM |
 			       MT_WF_RFCR_DROP_A3_MAC |
