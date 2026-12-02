@@ -59,21 +59,13 @@ properties:
     description: Value of the current sense resistor fitted on the board.
     enum: [10000, 20000]
 
-  mediatek,car-tune-value:
-    $ref: /schemas/types.yaml#/definitions/uint32
+  mediatek,car-tune-percent:
     description:
       Per-board correction of both the current and the charge the gauge
-      reports, in percent. 100 means no correction.
+      reports. 100 means no correction.
+    minimum: 50
+    maximum: 150
     default: 100
-
-  mediatek,ocv2cv-transform:
-    type: boolean
-    description:
-      Correct the coulomb-counted state of charge for the load actually
-      drawn, by shrinking the capacity tables in proportion to the average
-      current over mediatek,cv-current-microamp. Present when the pack has
-      been characterised well enough for that to help; it also makes the
-      value kept over a reboot the uncorrected one.
 
   mediatek,cv-current-microamp:
     description:
@@ -83,27 +75,26 @@ properties:
       of the monitored battery.
     default: 600000
 
-  mediatek,poweron-low-capacity-tolerance:
-    $ref: /schemas/types.yaml#/definitions/uint32
-    description:
-      State of charge in percent below which the value remembered from the
-      previous boot is not trusted unless a charger is present.
-    default: 0
-
   mediatek,qmax-microamp-hours:
     description:
       Capacity of the pack at each temperature in ocv-capacity-celsius, drawn
       at the characterisation current.
     minItems: 1
     maxItems: 20
+    items:
+      minimum: 1000
 
   mediatek,qmax-high-current-microamp-hours:
     description:
       Capacity of the pack at each temperature in ocv-capacity-celsius, drawn
-      at the highest current it was characterised at. Defaults to
-      mediatek,qmax-microamp-hours.
+      at the highest current it was characterised at. When it is given, the
+      state of charge is corrected for the load actually drawn, by shrinking
+      the capacity in proportion to the average current over
+      mediatek,cv-current-microamp.
     minItems: 1
     maxItems: 20
+    items:
+      minimum: 1000
 
 patternProperties:
   "^mediatek,ocv-resistance-table-[0-9]+$":
@@ -131,7 +122,7 @@ required:
   - mediatek,qmax-microamp-hours
   - mediatek,ocv-resistance-table-0
 
-additionalProperties: false
+unevaluatedProperties: false
 
 examples:
   - |
@@ -145,9 +136,8 @@ examples:
             nvmem-cell-names = "state-of-charge";
             power-supplies = <&charger>;
             shunt-resistor-micro-ohms = <10000>;
-            mediatek,car-tune-value = <101>;
+            mediatek,car-tune-percent = <101>;
             mediatek,cv-current-microamp = <600000>;
-            mediatek,ocv2cv-transform;
             mediatek,ocv-resistance-table-0 =
                 <4275000 130000>, <3831000 110000>, <3352000 170000>;
             mediatek,qmax-microamp-hours = <6348000>;
