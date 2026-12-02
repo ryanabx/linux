@@ -189,7 +189,7 @@
 	thermal-zones {
 		/*
 		 * Polled every 10 s, as the stock kernel's battery thread was,
-		 * which powered off above 60 C.
+		 * which powered off above 60 C in whole degrees, so at 61 C.
 		 */
 		battery-thermal {
 			polling-delay = <10000>;
@@ -198,7 +198,7 @@
 
 			trips {
 				battery-crit {
-					temperature = <60000>;
+					temperature = <61000>;
 					hysteresis = <2000>;
 					type = "critical";
 				};
