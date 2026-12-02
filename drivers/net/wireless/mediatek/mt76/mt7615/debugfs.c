@@ -110,7 +110,7 @@ mt7615_pm_set(void *data, u64 val)
 	if (val == pm->enable)
 		goto out;
 
-	if (dev->phy.n_beacon_vif) {
+	if (val && dev->phy.n_beacon_vif) {
 		ret = -EBUSY;
 		goto out;
 	}
