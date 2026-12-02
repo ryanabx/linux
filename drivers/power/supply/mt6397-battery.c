@@ -880,6 +880,14 @@ static void mt6397_bat_update_charger(struct mt6397_battery *bat, bool online,
 	}
 }
 
+/* Whether either learn can still use the known state the meter holds */
+static bool mt6397_bat_learn_start_held(struct mt6397_battery *bat)
+{
+	return bat->dod0_known &&
+	       (bat->dod0 <= 100 - MT6397_BAT_LEARN_MIN_SPAN ||
+		bat->dod0 >= MT6397_BAT_LEARN_MIN_SPAN);
+}
+
 /*
  * The meter is otherwise re-anchored only at full, at the cut-off and after a
  * long sleep, so an error in the slope returns every cycle. Near empty, where
@@ -889,7 +897,8 @@ static void mt6397_bat_update_charger(struct mt6397_battery *bat, bool online,
  * reads low by more than the resistance tables account for.
  *
  * This is a known state that a charge to full can learn the capacity from; it
- * leaves too little of the pack for the discharge learn.
+ * leaves too little of the pack for the discharge learn. Close to the count it
+ * is still taken while neither learn has a start, except at the cut-off.
  */
 static void mt6397_bat_calibrate(struct mt6397_battery *bat)
 {
@@ -904,8 +913,12 @@ static void mt6397_bat_calibrate(struct mt6397_battery *bat)
 		return;
 	}
 
-	if (bat->cap_by_v > MT6397_BAT_CALIB_MAX_CAP ||
-	    abs(bat->cap_by_v - bat->cap_by_c) < MT6397_BAT_CALIB_MIN_GAP)
+	if (bat->cap_by_v > MT6397_BAT_CALIB_MAX_CAP)
+		return;
+
+	if (abs(bat->cap_by_v - bat->cap_by_c) < MT6397_BAT_CALIB_MIN_GAP &&
+	    (mt6397_bat_learn_start_held(bat) ||
+	     bat->vcut_mv <= MT6397_BAT_SYSTEM_OFF_MV))
 		return;
 
 	dev_info(bat->dev,
