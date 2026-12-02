@@ -896,11 +896,9 @@
 			nvmem-cell-names = "state-of-charge";
 			power-supplies = <&bq24297>;
 			shunt-resistor-micro-ohms = <10000>;	/* r_fg_value */
-			mediatek,car-tune-value = <101>;
-			mediatek,ocv2cv-transform;
+			mediatek,car-tune-percent = <101>;
 			/* vendor cv_current 6000, in units of 0.1 mA */
 			mediatek,cv-current-microamp = <600000>;
-			mediatek,poweron-low-capacity-tolerance = <0>;
 			/* q_max_pos_* and q_max_pos_*_h_current */
 			mediatek,qmax-microamp-hours =
 				<5947000 6141000 6210000 6348000 6345000>;
