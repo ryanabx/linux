@@ -93,6 +93,7 @@ struct mt6391_priv {
 	struct snd_soc_jack *jack;
 	struct delayed_work jack_work;
 	int jack_type;
+	int jack_reported;
 	int accdet_irq;
 };
 
@@ -921,6 +922,13 @@ static void mt6391_jack_work(struct work_struct *work)
 	}
 
 	WRITE_ONCE(priv->jack_type, type);
+	/*
+	 * Resume classifies the jack again. Reporting an unchanged state would
+	 * re-enable the jack's DAPM pins over whatever userspace set since.
+	 */
+	if ((type | btn) == priv->jack_reported)
+		return;
+	priv->jack_reported = type | btn;
 	snd_soc_jack_report(priv->jack, type | btn,
 			    SND_JACK_HEADSET | SND_JACK_BTN_0);
 }
@@ -994,6 +1002,7 @@ static int mt6391_set_jack(struct snd_soc_component *cmpnt,
 		mt6391_accdet_disable(priv);
 
 	priv->jack = jack;
+	priv->jack_reported = -1;
 	if (jack)
 		mt6391_accdet_enable(priv);
 
