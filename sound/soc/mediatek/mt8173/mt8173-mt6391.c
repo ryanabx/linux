@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //
-// mt8173-mt6391.c  --  MT8173 machine driver for boards using the MT6391
-// PMIC codec (the audio block of the MT6397 PMIC)
+// mt8173-mt6391.c  --  MT8173 machine driver for boards using the audio
+// codec of the MT6391 PMIC, an MT6397 variant
 //
 // The codec is reached over the SoC's internal ADDA interface, so there is
 // no I2S format or system clock to configure for it.
 
-#include <linux/input.h>
 #include <linux/module.h>
 #include <linux/of.h>
-#include <sound/jack.h>
 #include <sound/soc.h>
 
 #include "../../codecs/rt5514.h"
@@ -41,18 +39,10 @@ SND_SOC_DAILINK_DEFS(rt5514_codec,
 	DAILINK_COMP_ARRAY(COMP_CODEC(NULL, "rt5514-aif1")),
 	DAILINK_COMP_ARRAY(COMP_EMPTY()));
 
-static struct snd_soc_jack mt8173_mt6391_jack;
-
-static struct snd_soc_jack_pin mt8173_mt6391_jack_pins[] = {
-	{
-		.pin = "Headphone",
-		.mask = SND_JACK_HEADPHONE,
-	},
-};
-
 static const struct snd_soc_dapm_widget mt8173_mt6391_widgets[] = {
 	SND_SOC_DAPM_SPK("Speaker", NULL),
 	SND_SOC_DAPM_HP("Headphone", NULL),
+	SND_SOC_DAPM_MIC("Int Mic", NULL),
 };
 
 static const struct snd_soc_dapm_route mt8173_mt6391_routes[] = {
@@ -60,6 +50,8 @@ static const struct snd_soc_dapm_route mt8173_mt6391_routes[] = {
 	{ "Speaker", NULL, "SPKR" },
 	{ "Headphone", NULL, "HPL" },
 	{ "Headphone", NULL, "HPR" },
+	/* the microphone is on the RT5514's AMICL input */
+	{ "AMICL", NULL, "Int Mic" },
 };
 
 static const struct snd_kcontrol_new mt8173_mt6391_controls[] = {
@@ -69,20 +61,8 @@ static const struct snd_kcontrol_new mt8173_mt6391_controls[] = {
 
 static int mt8173_mt6391_init(struct snd_soc_pcm_runtime *rtd)
 {
-	struct snd_soc_component *codec = snd_soc_rtd_to_codec(rtd, 0)->component;
-	struct snd_soc_jack *jack = &mt8173_mt6391_jack;
-	int ret;
-
-	ret = snd_soc_card_jack_new_pins(rtd->card, "Headset Jack",
-					 SND_JACK_HEADSET | SND_JACK_BTN_0,
-					 jack, mt8173_mt6391_jack_pins,
-					 ARRAY_SIZE(mt8173_mt6391_jack_pins));
-	if (ret)
-		return ret;
-
-	snd_jack_set_key(jack->jack, SND_JACK_BTN_0, KEY_PLAYPAUSE);
-
-	return snd_soc_component_set_jack(codec, jack, NULL);
+	/* Nothing detects a plugged headphone yet; userspace selects it */
+	return snd_soc_dapm_disable_pin(rtd->card->dapm, "Headphone");
 }
 
 /* The RT5514 runs from the I2S MCLK, which the AFE drives at 256fs */
@@ -106,32 +86,6 @@ static int mt8173_rt5514_hw_params(struct snd_pcm_substream *substream,
 static const struct snd_soc_ops mt8173_rt5514_ops = {
 	.hw_params = mt8173_rt5514_hw_params,
 };
-
-/*
- * The microphone is on the RT5514's AMICL input. Added from the link's init,
- * so that a board without an RT5514 has no route to a missing widget.
- */
-static const struct snd_soc_dapm_widget mt8173_rt5514_widgets[] = {
-	SND_SOC_DAPM_MIC("Int Mic", NULL),
-};
-
-static const struct snd_soc_dapm_route mt8173_rt5514_routes[] = {
-	{ "AMICL", NULL, "Int Mic" },
-};
-
-static int mt8173_rt5514_init(struct snd_soc_pcm_runtime *rtd)
-{
-	struct snd_soc_card *card = rtd->card;
-	int ret;
-
-	ret = snd_soc_dapm_new_controls(card->dapm, mt8173_rt5514_widgets,
-					ARRAY_SIZE(mt8173_rt5514_widgets));
-	if (ret)
-		return ret;
-
-	return snd_soc_dapm_add_routes(card->dapm, mt8173_rt5514_routes,
-				       ARRAY_SIZE(mt8173_rt5514_routes));
-}
 
 static struct snd_soc_dai_link mt8173_mt6391_dais[] = {
 	/* Front End DAI links */
@@ -159,14 +113,12 @@ static struct snd_soc_dai_link mt8173_mt6391_dais[] = {
 		.playback_only = 1,
 		SND_SOC_DAILINK_REG(codec),
 	},
-	/* Last, so that a board without an RT5514 can drop it */
 	[DAI_LINK_RT5514] = {
 		.name = "RT5514 Codec",
 		.no_pcm = 1,
 		.dai_fmt = SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF |
 			   SND_SOC_DAIFMT_CBC_CFC,
 		.ops = &mt8173_rt5514_ops,
-		.init = mt8173_rt5514_init,
 		.capture_only = 1,
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(rt5514_codec),
@@ -195,10 +147,9 @@ static int mt8173_mt6391_dev_probe(struct platform_device *pdev)
 
 	platform_node = of_parse_phandle(pdev->dev.of_node,
 					 "mediatek,platform", 0);
-	if (!platform_node) {
-		dev_err(&pdev->dev, "Property 'platform' missing or invalid\n");
-		return -EINVAL;
-	}
+	if (!platform_node)
+		return dev_err_probe(&pdev->dev, -EINVAL,
+				     "Property 'platform' missing or invalid\n");
 	for_each_card_prelinks(card, i, dai_link) {
 		if (dai_link->platforms->name)
 			continue;
@@ -208,9 +159,8 @@ static int mt8173_mt6391_dev_probe(struct platform_device *pdev)
 	codec_node = of_parse_phandle(pdev->dev.of_node,
 				      "mediatek,audio-codec", 0);
 	if (!codec_node) {
-		dev_err(&pdev->dev,
-			"Property 'audio-codec' missing or invalid\n");
-		ret = -EINVAL;
+		ret = dev_err_probe(&pdev->dev, -EINVAL,
+				    "Property 'audio-codec' missing or invalid\n");
 		goto put_platform_node;
 	}
 	/* The front ends' dummy codec is filled in by the core */
@@ -218,19 +168,19 @@ static int mt8173_mt6391_dev_probe(struct platform_device *pdev)
 
 	capture_node = of_parse_phandle(pdev->dev.of_node,
 					"mediatek,audio-codec", 1);
-	if (capture_node) {
-		mt8173_mt6391_dais[DAI_LINK_RT5514].codecs[0].of_node =
-			capture_node;
-	} else {
-		dev_dbg(&pdev->dev, "no capture codec, playback only\n");
-		card->num_links = DAI_LINK_RT5514;
+	if (!capture_node) {
+		ret = dev_err_probe(&pdev->dev, -EINVAL,
+				    "Property 'audio-codec' lacks the RT5514\n");
+		goto put_codec_node;
 	}
+	mt8173_mt6391_dais[DAI_LINK_RT5514].codecs[0].of_node = capture_node;
 
 	card->dev = &pdev->dev;
 
 	ret = devm_snd_soc_register_card(&pdev->dev, card);
 
 	of_node_put(capture_node);
+put_codec_node:
 	of_node_put(codec_node);
 
 put_platform_node:

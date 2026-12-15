@@ -1,21 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //
-// MT6391 (MT6397 PMIC) audio codec driver
+// MT6391 PMIC (an MT6397 variant) audio codec driver
 //
-// The power sequences are MediaTek's, from their MT6397 codec driver.
+// The power sequences are MediaTek's, from their MT6391 codec driver.
 //
 // Copyright (c) 2026 Ryan Brue <ryanbrue.dev@gmail.com>
 
 #include <linux/bitfield.h>
 #include <linux/delay.h>
-#include <linux/interrupt.h>
 #include <linux/mfd/mt6397/core.h>
 #include <linux/mfd/mt6397/registers.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
-#include <linux/workqueue.h>
-#include <sound/jack.h>
 #include <sound/pcm_params.h>
 #include <sound/soc.h>
 #include <sound/tlv.h>
@@ -43,7 +40,8 @@
  */
 #define MT6391_HP_GAIN_LOW		12
 #define MT6391_HP_GAIN_MUTE		15
-#define MT6391_HP_GAIN_MAX		13
+/* "Headphone Volume": 0 is -40 dB, 1 to 13 are -4 dB to +8 dB */
+#define MT6391_HP_CTL_MAX		13
 
 /*
  * The platform starts the stream as soon as the amplifiers are up, so let
@@ -51,26 +49,6 @@
  * of power-up pops, and one that starts after 50 ms does not.
  */
 #define MT6391_AMP_SETTLE_MS		50
-
-/*
- * ACCDET compares the microphone contact of the jack against two
- * thresholds, A and B: AB = 11 is an open contact (nothing plugged in),
- * 01 a headset microphone, 00 a contact grounded by a three-pole plug or
- * by a pressed headset button. Its times are in ticks of a 32 kHz clock.
- *
- * The microphone bias stays on (PWM threshold equal to the width): pulsed,
- * an open contact does not charge past threshold A and reads as 01.
- */
-#define MT6391_ACCDET_AB_GROUND		0
-#define MT6391_ACCDET_AB_HEADSET	1
-#define MT6391_ACCDET_AB_OPEN		3
-#define MT6391_ACCDET_RSV_2V8		0x5090	/* MediaTek's 2.8 V mode */
-#define MT6391_ACCDET_PWM_WIDTH		0x500
-#define MT6391_ACCDET_RISE_DELAY	0x1f0
-#define MT6391_ACCDET_DEBOUNCE		0x800
-#define MT6391_ACCDET_DEBOUNCE_OPEN	0x20
-/* An insertion slides the contacts through every state before settling */
-#define MT6391_ACCDET_SETTLE_MS		500
 
 enum {
 	SUPPLY_SEQ_AUD_CK,
@@ -90,10 +68,6 @@ struct mt6391_priv {
 	bool hp_on;
 	unsigned int spk_trim[2];
 	unsigned int hp_trim;
-	struct snd_soc_jack *jack;
-	struct delayed_work jack_work;
-	int jack_type;
-	int accdet_irq;
 };
 
 static int mt6391_dl_rate_mode(unsigned int rate)
@@ -193,8 +167,9 @@ static unsigned int mt6391_hp_gain_step(unsigned int from, unsigned int to)
 /*
  * Change the headphone gain one step at a time rather than in one write, so
  * that a large change does not pop. There are no steps between -40 dB and
- * -4 dB, so the amplifier crosses that gap only while its output is not
- * connected (mt6391_hp_start_gain()).
+ * -4 dB: at power-up and power-down the amplifier crosses that gap while
+ * its output is not connected (mt6391_hp_start_gain()), but moving the
+ * control off its lowest step during playback crosses it in one write.
  */
 static void mt6391_hp_ramp_gain(struct mt6391_priv *priv,
 				const unsigned int *from, const unsigned int *to)
@@ -270,7 +245,6 @@ static void mt6391_spk_amp_on(struct mt6391_priv *priv, bool first)
 	regmap_write(map, MT6397_SPK_CON11,
 		     MT6397_SPK_OUTSTG_EN_L_SW | MT6397_SPK_OUTSTG_EN_R_SW |
 		     MT6397_SPK_EN_L_SW | MT6397_SPK_EN_R_SW);
-	usleep_range(4000, 5000);
 
 	msleep(MT6391_AMP_SETTLE_MS);
 }
@@ -586,7 +560,7 @@ static long mt6391_hp_gain_to_ctl(unsigned int reg)
 	if (reg > MT6391_HP_GAIN_LOW)
 		return 0;
 
-	return MT6391_HP_GAIN_MAX - reg;
+	return MT6391_HP_CTL_MAX - reg;
 }
 
 static int mt6391_hp_volume_get(struct snd_kcontrol *kcontrol,
@@ -613,9 +587,9 @@ static int mt6391_hp_volume_put(struct snd_kcontrol *kcontrol,
 	for (i = 0; i < 2; i++) {
 		long val = ucontrol->value.integer.value[i];
 
-		if (val < 0 || val > MT6391_HP_GAIN_MAX)
+		if (val < 0 || val > MT6391_HP_CTL_MAX)
 			return -EINVAL;
-		gain[i] = val ? MT6391_HP_GAIN_MAX - val : MT6391_HP_GAIN_MUTE;
+		gain[i] = val ? MT6391_HP_CTL_MAX - val : MT6391_HP_GAIN_MUTE;
 	}
 
 	/* Serialise with the amplifier's events, which ramp the gain too */
@@ -648,7 +622,7 @@ static const struct snd_kcontrol_new mt6391_snd_controls[] = {
 			   mt6391_spk_volume_get, mt6391_spk_volume_put,
 			   mt6391_spk_tlv),
 	SOC_DOUBLE_EXT_TLV("Headphone Volume", SND_SOC_NOPM, 0, 1,
-			   MT6391_HP_GAIN_MAX, 0,
+			   MT6391_HP_CTL_MAX, 0,
 			   mt6391_hp_volume_get, mt6391_hp_volume_put,
 			   mt6391_hp_tlv),
 };
@@ -797,6 +771,7 @@ static void mt6391_spk_auto_trim(struct mt6391_priv *priv)
 
 	regmap_clear_bits(map, MT6397_SPK_CON1, MT6397_SPK_TRIM);
 	regmap_clear_bits(map, MT6397_SPK_CON4, MT6397_SPK_TRIM);
+	/* MediaTek's value for the trim; its fields are not documented */
 	regmap_write(map, MT6397_SPK_CON9, 0x0018);
 	regmap_write(map, MT6397_SPK_CON0, MT6397_SPK_TRIM_EN);
 	regmap_write(map, MT6397_SPK_CON3, MT6397_SPK_TRIM_EN);
@@ -875,131 +850,6 @@ static void mt6391_init_reg(struct mt6391_priv *priv)
 	regmap_set_bits(map, MT6397_AFE_PMIC_NEWIF_CFG2, MT6397_NEWIF_SCK_INV);
 }
 
-static void mt6391_accdet_clear_irq(struct mt6391_priv *priv)
-{
-	unsigned int val;
-
-	regmap_set_bits(priv->regmap, MT6397_ACCDET_CON11,
-			MT6397_ACCDET_IRQ_CLR);
-	regmap_read_poll_timeout(priv->regmap, MT6397_ACCDET_CON11, val,
-				 !(val & MT6397_ACCDET_IRQ), 100, 2000);
-	regmap_clear_bits(priv->regmap, MT6397_ACCDET_CON11,
-			  MT6397_ACCDET_IRQ_CLR);
-}
-
-static unsigned int mt6391_accdet_ab(struct mt6391_priv *priv)
-{
-	unsigned int val;
-
-	regmap_read(priv->regmap, MT6397_ACCDET_CON13, &val);
-	return FIELD_GET(MT6397_ACCDET_MEM_IN, val);
-}
-
-static void mt6391_jack_work(struct work_struct *work)
-{
-	struct mt6391_priv *priv = container_of(to_delayed_work(work),
-						struct mt6391_priv, jack_work);
-	int type, btn = 0;
-
-	switch (mt6391_accdet_ab(priv)) {
-	case MT6391_ACCDET_AB_OPEN:
-		type = 0;
-		break;
-	case MT6391_ACCDET_AB_HEADSET:
-		type = SND_JACK_HEADSET;
-		break;
-	case MT6391_ACCDET_AB_GROUND:
-		if (priv->jack_type == SND_JACK_HEADSET) {
-			type = SND_JACK_HEADSET;
-			btn = SND_JACK_BTN_0;
-		} else {
-			type = SND_JACK_HEADPHONE;
-		}
-		break;
-	default:
-		return;
-	}
-
-	WRITE_ONCE(priv->jack_type, type);
-	snd_soc_jack_report(priv->jack, type | btn,
-			    SND_JACK_HEADSET | SND_JACK_BTN_0);
-}
-
-static irqreturn_t mt6391_accdet_irq(int irq, void *data)
-{
-	struct mt6391_priv *priv = data;
-	unsigned long delay = 0;
-
-	mt6391_accdet_clear_irq(priv);
-
-	if (!READ_ONCE(priv->jack_type) &&
-	    mt6391_accdet_ab(priv) != MT6391_ACCDET_AB_OPEN)
-		delay = msecs_to_jiffies(MT6391_ACCDET_SETTLE_MS);
-	mod_delayed_work(system_power_efficient_wq, &priv->jack_work, delay);
-
-	return IRQ_HANDLED;
-}
-
-static void mt6391_accdet_enable(struct mt6391_priv *priv)
-{
-	struct regmap *map = priv->regmap;
-
-	regmap_write(map, MT6397_TOP_CKPDN_CLR, MT6397_RG_ACCDET_CK_PDN);
-	regmap_write(map, MT6397_TOP_RST_CON_SET, MT6397_RG_ACCDET_RST);
-	regmap_write(map, MT6397_TOP_RST_CON_CLR, MT6397_RG_ACCDET_RST);
-
-	regmap_write(map, MT6397_ACCDET_CON0, MT6391_ACCDET_RSV_2V8);
-	regmap_write(map, MT6397_ACCDET_CON3, MT6391_ACCDET_PWM_WIDTH - 1);
-	regmap_write(map, MT6397_ACCDET_CON4, MT6391_ACCDET_PWM_WIDTH - 1);
-	regmap_write(map, MT6397_ACCDET_CON5, MT6397_ACCDET_FALL_DELAY |
-		     FIELD_PREP(MT6397_ACCDET_RISE_DELAY,
-				MT6391_ACCDET_RISE_DELAY));
-	regmap_write(map, MT6397_ACCDET_CON6, MT6391_ACCDET_DEBOUNCE);
-	regmap_write(map, MT6397_ACCDET_CON7, MT6391_ACCDET_DEBOUNCE);
-	regmap_write(map, MT6397_ACCDET_CON9, MT6391_ACCDET_DEBOUNCE_OPEN);
-	regmap_write(map, MT6397_ACCDET_CON2,
-		     MT6397_ACCDET_CMP_EN | MT6397_ACCDET_VTH_EN |
-		     MT6397_ACCDET_MBIAS_EN | MT6397_ACCDET_CMP_PWM_IDLE |
-		     MT6397_ACCDET_VTH_PWM_IDLE | MT6397_ACCDET_MBIAS_PWM_IDLE);
-	regmap_write(map, MT6397_ACCDET_CON1, MT6397_ACCDET_EN);
-
-	/* An empty jack stays at the reset state and raises no interrupt */
-	priv->jack_type = 0;
-	enable_irq(priv->accdet_irq);
-	mod_delayed_work(system_power_efficient_wq, &priv->jack_work,
-			 msecs_to_jiffies(MT6391_ACCDET_SETTLE_MS));
-}
-
-static void mt6391_accdet_disable(struct mt6391_priv *priv)
-{
-	disable_irq(priv->accdet_irq);
-	cancel_delayed_work_sync(&priv->jack_work);
-
-	regmap_write(priv->regmap, MT6397_ACCDET_CON1, 0);
-	regmap_write(priv->regmap, MT6397_ACCDET_CON2, 0);
-	mt6391_accdet_clear_irq(priv);
-	regmap_write(priv->regmap, MT6397_TOP_CKPDN_SET,
-		     MT6397_RG_ACCDET_CK_PDN);
-}
-
-static int mt6391_set_jack(struct snd_soc_component *cmpnt,
-			   struct snd_soc_jack *jack, void *data)
-{
-	struct mt6391_priv *priv = snd_soc_component_get_drvdata(cmpnt);
-
-	if (!priv->accdet_irq)
-		return 0;
-
-	if (priv->jack)
-		mt6391_accdet_disable(priv);
-
-	priv->jack = jack;
-	if (jack)
-		mt6391_accdet_enable(priv);
-
-	return 0;
-}
-
 static int mt6391_codec_probe(struct snd_soc_component *cmpnt)
 {
 	struct mt6391_priv *priv = snd_soc_component_get_drvdata(cmpnt);
@@ -1022,38 +872,8 @@ static int mt6391_codec_probe(struct snd_soc_component *cmpnt)
 	return 0;
 }
 
-static void mt6391_codec_remove(struct snd_soc_component *cmpnt)
-{
-	mt6391_set_jack(cmpnt, NULL, NULL);
-}
-
-/* The bias is off in suspend; resume classifies the jack again */
-static int mt6391_codec_suspend(struct snd_soc_component *cmpnt)
-{
-	struct mt6391_priv *priv = snd_soc_component_get_drvdata(cmpnt);
-
-	if (priv->jack)
-		mt6391_accdet_disable(priv);
-
-	return 0;
-}
-
-static int mt6391_codec_resume(struct snd_soc_component *cmpnt)
-{
-	struct mt6391_priv *priv = snd_soc_component_get_drvdata(cmpnt);
-
-	if (priv->jack)
-		mt6391_accdet_enable(priv);
-
-	return 0;
-}
-
 static const struct snd_soc_component_driver mt6391_component_driver = {
 	.probe = mt6391_codec_probe,
-	.remove = mt6391_codec_remove,
-	.suspend = mt6391_codec_suspend,
-	.resume = mt6391_codec_resume,
-	.set_jack = mt6391_set_jack,
 	.controls = mt6391_snd_controls,
 	.num_controls = ARRAY_SIZE(mt6391_snd_controls),
 	.dapm_widgets = mt6391_dapm_widgets,
@@ -1067,7 +887,6 @@ static int mt6391_platform_probe(struct platform_device *pdev)
 {
 	struct mt6397_chip *mt6397 = dev_get_drvdata(pdev->dev.parent);
 	struct mt6391_priv *priv;
-	int ret;
 
 	priv = devm_kzalloc_obj(&pdev->dev, *priv);
 	if (!priv)
@@ -1078,23 +897,7 @@ static int mt6391_platform_probe(struct platform_device *pdev)
 	priv->dl_rate_mode = mt6391_dl_rate_mode(48000);
 	priv->hp_gain[0] = MT6391_HP_GAIN_MUTE;
 	priv->hp_gain[1] = MT6391_HP_GAIN_MUTE;
-	INIT_DELAYED_WORK(&priv->jack_work, mt6391_jack_work);
 	platform_set_drvdata(pdev, priv);
-
-	ret = platform_get_irq_byname_optional(pdev, "accdet");
-	if (ret > 0) {
-		priv->accdet_irq = ret;
-		ret = devm_request_threaded_irq(&pdev->dev, priv->accdet_irq,
-						NULL, mt6391_accdet_irq,
-						IRQF_ONESHOT | IRQF_NO_AUTOEN,
-						"mt6391-accdet", priv);
-		if (ret)
-			return ret;
-	} else if (ret == -ENXIO) {
-		dev_info(&pdev->dev, "no ACCDET interrupt, no jack detection\n");
-	} else {
-		return ret;
-	}
 
 	return devm_snd_soc_register_component(&pdev->dev,
 					       &mt6391_component_driver,

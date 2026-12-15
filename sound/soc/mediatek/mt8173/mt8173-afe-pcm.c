@@ -94,6 +94,21 @@
 #define AUD_TCON0_PDN_22M		(0x1 << 8)
 #define AUD_TCON0_PDN_AFE		(0x1 << 2)
 
+/* AFE_ADDA_DL_SRC2_CON0 (0x0108), same layout as MT8183's (mt8183-reg.h) */
+#define AFE_ADDA_DL_SRC2_RATE(x)	(((x) & 0xf) << 28)
+#define AFE_ADDA_DL_SRC2_OUTPUT_SEL(x)	(((x) & 0x3) << 24)
+#define AFE_ADDA_DL_SRC2_CH1_ON		(0x1 << 12)
+#define AFE_ADDA_DL_SRC2_CH2_ON		(0x1 << 11)
+#define AFE_ADDA_DL_SRC2_VOICE_MODE	(0x1 << 5)
+#define AFE_ADDA_DL_SRC2_GAIN_ON	(0x1 << 1)
+#define AFE_ADDA_DL_SRC2_ON		(0x1 << 0)
+
+/* AFE_ADDA_DL_SRC2_CON1 (0x010c) */
+#define AFE_ADDA_DL_SRC2_GAIN(x)	(((x) & 0xffff) << 16)
+
+/* AFE_ADDA_UL_DL_CON0 (0x0124) */
+#define AFE_ADDA_UL_DL_ON		(0x1 << 0)
+
 /* AFE_I2S_CON1 (0x0034) */
 #define AFE_I2S_CON1_LOW_JITTER_CLK	(0x1 << 12)
 #define AFE_I2S_CON1_RATE(x)		(((x) & 0xf) << 8)
@@ -205,8 +220,10 @@ static int mt8173_afe_i2s_fs(unsigned int sample_rate)
 
 /*
  * The I2S output in AFE_I2S_CON1 also feeds the ADDA downlink, so the I2S
- * and ADDA DAIs share it: the first user sets its rate, and the last one
- * to stop disables it.
+ * and ADDA DAIs share it. The first user programs it (rate, format and
+ * clock select), a second one inherits that and is refused only for a
+ * different rate, and the last one to stop disables it. Either clock
+ * select serves both users.
  */
 static int mt8173_afe_i2s_out_config(struct mtk_base_afe *afe,
 				     unsigned int user, unsigned int val)
@@ -242,9 +259,18 @@ static int mt8173_afe_set_i2s(struct mtk_base_afe *afe, unsigned int rate)
 {
 	unsigned int val;
 	int fs = mt8173_afe_i2s_fs(rate);
+	int ret;
 
 	if (fs < 0)
 		return -EINVAL;
+
+	/* set output, first: it may be shared and refused */
+	val = AFE_I2S_CON1_LOW_JITTER_CLK |
+	      AFE_I2S_CON1_RATE(fs) |
+	      AFE_I2S_CON1_FORMAT_I2S;
+	ret = mt8173_afe_i2s_out_config(afe, BIT(MT8173_AFE_IO_I2S), val);
+	if (ret)
+		return ret;
 
 	/* from external ADC */
 	regmap_update_bits(afe->regmap, AFE_ADDA_TOP_CON0, 0x1, 0x1);
@@ -257,17 +283,19 @@ static int mt8173_afe_set_i2s(struct mtk_base_afe *afe, unsigned int rate)
 
 	regmap_update_bits(afe->regmap, AFE_I2S_CON2, ~AFE_I2S_CON2_EN, val);
 
-	/* set output */
-	val = AFE_I2S_CON1_LOW_JITTER_CLK |
-	      AFE_I2S_CON1_RATE(fs) |
-	      AFE_I2S_CON1_FORMAT_I2S;
-
-	return mt8173_afe_i2s_out_config(afe, BIT(MT8173_AFE_IO_I2S), val);
+	return 0;
 }
 
 static void mt8173_afe_set_i2s_enable(struct mtk_base_afe *afe, bool enable)
 {
 	unsigned int val;
+
+	/* output, shared: its users are counted, not read back */
+	if (enable)
+		regmap_update_bits(afe->regmap, AFE_I2S_CON1,
+				   AFE_I2S_CON1_EN, AFE_I2S_CON1_EN);
+	else
+		mt8173_afe_i2s_out_release(afe, BIT(MT8173_AFE_IO_I2S));
 
 	regmap_read(afe->regmap, AFE_I2S_CON2, &val);
 	if (!!(val & AFE_I2S_CON2_EN) == enable)
@@ -275,12 +303,6 @@ static void mt8173_afe_set_i2s_enable(struct mtk_base_afe *afe, bool enable)
 
 	/* input */
 	regmap_update_bits(afe->regmap, AFE_I2S_CON2, 0x1, enable);
-
-	/* output */
-	if (enable)
-		regmap_update_bits(afe->regmap, AFE_I2S_CON1, 0x1, 0x1);
-	else
-		mt8173_afe_i2s_out_release(afe, BIT(MT8173_AFE_IO_I2S));
 }
 
 /*
@@ -290,17 +312,27 @@ static void mt8173_afe_set_i2s_enable(struct mtk_base_afe *afe, bool enable)
 static int mt8173_afe_adda_dl_rate(unsigned int rate)
 {
 	switch (rate) {
-	case 8000: return 0;
-	case 11025: return 1;
-	case 12000: return 2;
-	case 16000: return 3;
-	case 22050: return 4;
-	case 24000: return 5;
-	case 32000: return 6;
-	case 44100: return 7;
-	case 48000: return 8;
+	case 8000:
+		return 0;
+	case 11025:
+		return 1;
+	case 12000:
+		return 2;
+	case 16000:
+		return 3;
+	case 22050:
+		return 4;
+	case 24000:
+		return 5;
+	case 32000:
+		return 6;
+	case 44100:
+		return 7;
+	case 48000:
+		return 8;
+	default:
+		return -EINVAL;
 	}
-	return -EINVAL;
 }
 
 static int mt8173_afe_adda_startup(struct snd_pcm_substream *substream,
@@ -324,9 +356,11 @@ static void mt8173_afe_adda_shutdown(struct snd_pcm_substream *substream,
 	if (snd_soc_dai_active(dai))
 		return;
 
-	regmap_update_bits(afe->regmap, AFE_ADDA_DL_SRC2_CON0, 0x1, 0);
+	regmap_update_bits(afe->regmap, AFE_ADDA_DL_SRC2_CON0,
+			   AFE_ADDA_DL_SRC2_ON, 0);
 	mt8173_afe_i2s_out_release(afe, BIT(MT8173_AFE_IO_PMIC));
-	regmap_update_bits(afe->regmap, AFE_ADDA_UL_DL_CON0, 0x1, 0);
+	regmap_update_bits(afe->regmap, AFE_ADDA_UL_DL_CON0,
+			   AFE_ADDA_UL_DL_ON, 0);
 	regmap_update_bits(afe->regmap, AUDIO_TOP_CON0,
 			   AUD_TCON0_PDN_DAC_PREDIS | AUD_TCON0_PDN_DAC,
 			   AUD_TCON0_PDN_DAC_PREDIS | AUD_TCON0_PDN_DAC);
@@ -345,7 +379,7 @@ static int mt8173_afe_adda_prepare(struct snd_pcm_substream *substream,
 	if (dl_rate < 0 || fs < 0)
 		return -EINVAL;
 
-	/* internal I2S towards the DAC: 16 bit, normal clock */
+	/* internal I2S towards the DAC: 16 bit, normal clock if first */
 	ret = mt8173_afe_i2s_out_config(afe, BIT(MT8173_AFE_IO_PMIC),
 					AFE_I2S_CON1_RATE(fs) |
 					AFE_I2S_CON1_FORMAT_I2S);
@@ -356,21 +390,23 @@ static int mt8173_afe_adda_prepare(struct snd_pcm_substream *substream,
 	regmap_write(afe->regmap, AFE_ADDA_PREDIS_CON0, 0);
 	regmap_write(afe->regmap, AFE_ADDA_PREDIS_CON1, 0);
 
-	/*
-	 * Downlink sample rate converter, as MediaTek sets it up: input rate
-	 * [31:28], output select 3 [25:24], both channels unmuted [12:11] and
-	 * the gain applied [1], with CON1's gain [31:16] at -0.3 dB. The
-	 * field layout is that of MT8183's AFE (mt8183-reg.h).
-	 */
-	con0 = (dl_rate << 28) | (0x03 << 24) | (0x03 << 11) | (0x01 << 1);
+	/* downlink sample rate converter, as MediaTek sets it up */
+	con0 = AFE_ADDA_DL_SRC2_RATE(dl_rate) | AFE_ADDA_DL_SRC2_OUTPUT_SEL(3) |
+	       AFE_ADDA_DL_SRC2_CH1_ON | AFE_ADDA_DL_SRC2_CH2_ON |
+	       AFE_ADDA_DL_SRC2_GAIN_ON;
 	if (rate == 8000 || rate == 16000)
-		con0 |= 0x01 << 5;	/* voice mode */
+		con0 |= AFE_ADDA_DL_SRC2_VOICE_MODE;
 	regmap_write(afe->regmap, AFE_ADDA_DL_SRC2_CON0, con0);
-	regmap_write(afe->regmap, AFE_ADDA_DL_SRC2_CON1, 0xf74f0000);
+	/* -0.3 dB */
+	regmap_write(afe->regmap, AFE_ADDA_DL_SRC2_CON1,
+		     AFE_ADDA_DL_SRC2_GAIN(0xf74f));
 
-	regmap_update_bits(afe->regmap, AFE_ADDA_DL_SRC2_CON0, 0x1, 0x1);
-	regmap_update_bits(afe->regmap, AFE_I2S_CON1, 0x1, 0x1);
-	regmap_update_bits(afe->regmap, AFE_ADDA_UL_DL_CON0, 0x1, 0x1);
+	regmap_update_bits(afe->regmap, AFE_ADDA_DL_SRC2_CON0,
+			   AFE_ADDA_DL_SRC2_ON, AFE_ADDA_DL_SRC2_ON);
+	regmap_update_bits(afe->regmap, AFE_I2S_CON1,
+			   AFE_I2S_CON1_EN, AFE_I2S_CON1_EN);
+	regmap_update_bits(afe->regmap, AFE_ADDA_UL_DL_CON0,
+			   AFE_ADDA_UL_DL_ON, AFE_ADDA_UL_DL_ON);
 	return 0;
 }
 
@@ -463,14 +499,15 @@ static int mt8173_afe_i2s_prepare(struct snd_pcm_substream *substream,
 	struct mt8173_afe_private *afe_priv = afe->platform_priv;
 	int ret;
 
+	/* config I2S, before the clocks: a refused restart changes nothing */
+	ret = mt8173_afe_set_i2s(afe, substream->runtime->rate);
+	if (ret)
+		return ret;
+
 	mt8173_afe_dais_set_clks(afe, afe_priv->clocks[MT8173_CLK_I2S1_M],
 				 runtime->rate * 256, NULL, 0);
 	mt8173_afe_dais_set_clks(afe, afe_priv->clocks[MT8173_CLK_I2S2_M],
 				 runtime->rate * 256, NULL, 0);
-	/* config I2S */
-	ret = mt8173_afe_set_i2s(afe, substream->runtime->rate);
-	if (ret)
-		return ret;
 
 	mt8173_afe_set_i2s_enable(afe, true);
 

@@ -138,9 +138,11 @@ config SND_SOC_MT8173_MT6391
 	select SND_SOC_RT5514
 	help
 	  This adds ASoC machine driver support for MT8173 boards whose
-	  primary codec is the MT6391 audio block of the MT6397 family
-	  PMIC, connected over the internal ADDA interface, such as the
+	  primary codec is the audio block of the MT6391 PMIC, an MT6397
+	  variant, connected over the internal ADDA interface, such as the
 	  Amazon Fire HD 10 2017 (suez).
+	  Select Y if you have such device.
+	  If unsure select "N".
 
 config SND_SOC_MT8173_RT5650
 	tristate "ASoC Audio driver for MT8173 with RT5650 codec"

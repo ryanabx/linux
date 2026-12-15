@@ -2905,8 +2905,8 @@ config SND_SOC_MT6391
 	tristate "MediaTek MT6391 Codec"
 	depends on MFD_MT6397
 	help
-	  Enable support for the audio codec of the MediaTek MT6397 PMIC,
-	  known as the MT6391, used with the MT8173. It drives the stereo
+	  Enable support for the audio codec of the MediaTek MT6391 PMIC,
+	  an MT6397 variant, used with the MT8173. It drives the stereo
 	  speaker amplifier and the headphone outputs.
 
 	  To compile this driver as a module, choose M here: the module
