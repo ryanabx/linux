@@ -428,7 +428,7 @@
 
 		auxadc: adc@11001000 {
 			compatible = "mediatek,mt8695-auxadc",
-				     "mediatek,mt2701-auxadc";
+				     "mediatek,mt8173-auxadc";
 			reg = <0 0x11001000 0 0x1000>;
 			clocks = <&pericfg CLK_PERI_AUXADC>;
 			clock-names = "main";
