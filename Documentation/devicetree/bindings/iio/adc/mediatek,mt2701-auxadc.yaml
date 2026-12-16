@@ -31,7 +31,6 @@ properties:
       - items:
           - enum:
               - mediatek,mt7623-auxadc
-              - mediatek,mt8695-auxadc
           - const: mediatek,mt2701-auxadc
       - items:
           - enum:
@@ -47,6 +46,7 @@ properties:
               - mediatek,mt8189-auxadc
               - mediatek,mt8195-auxadc
               - mediatek,mt8516-auxadc
+              - mediatek,mt8695-auxadc
           - const: mediatek,mt8173-auxadc
 
   reg:
