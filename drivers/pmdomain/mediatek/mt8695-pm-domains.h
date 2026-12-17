@@ -1,9 +1,4 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/*
- * Domain table from the MT8695 vendor kernel (mtk-scpsys.c,
- * scp_domain_data_mt8695), and the GPU's from its MFG driver (mtk_mfg.c),
- * which switches them itself.
- */
 
 #ifndef __SOC_MEDIATEK_MT8695_PM_DOMAINS_H
 #define __SOC_MEDIATEK_MT8695_PM_DOMAINS_H
@@ -20,9 +15,8 @@ static enum scpsys_bus_prot_block scpsys_bus_prot_blocks_mt8695[] = {
 
 static const struct scpsys_domain_data scpsys_domain_data_mt8695[] = {
 	/*
-	 * The HDMI TX in MM comes back from a power cycle with its HDCP
-	 * control at mute overrides that only the secure world can clear,
-	 * so the output would stay muted for good.
+	 * After a power cycle the HDMI TX in MM stays muted, and only the
+	 * secure world can clear that, so keep the domain on.
 	 */
 	[MT8695_POWER_DOMAIN_MM] = {
 		.name = "mm",
@@ -94,11 +88,6 @@ static const struct scpsys_domain_data scpsys_domain_data_mt8695[] = {
 		.sram_pdn_ack_bits = GENMASK(14, 12),
 		.caps = MTK_SCPD_ACTIVE_WAKEUP,
 	},
-	/*
-	 * The GPU: ASYNC, then 2D, which carries the GPU's bus protection
-	 * (MT8173 has the same bits on its 3D domain), then 3D. The vendor
-	 * kernel doesn't wait for an SRAM acknowledge on ASYNC.
-	 */
 	[MT8695_POWER_DOMAIN_MFG_ASYNC] = {
 		.name = "mfg_async",
 		.sta_mask = BIT(18),
