@@ -576,11 +576,6 @@ static const struct mtk_smi_larb_gen mtk_smi_larb_mt8195 = {
 	.ostd		            = mtk_smi_larb_mt8195_ostd,
 };
 
-static const struct mtk_smi_larb_gen mtk_smi_larb_mt8695 = {
-	.config_port                = mtk_smi_larb_config_port_gen2_general,
-	.larb_direct_to_common_mask = BIT(8),	/* bdpsys */
-};
-
 static const struct of_device_id mtk_smi_larb_of_ids[] = {
 	{.compatible = "mediatek,mt2701-smi-larb", .data = &mtk_smi_larb_mt2701},
 	{.compatible = "mediatek,mt2712-smi-larb", .data = &mtk_smi_larb_mt2712},
@@ -595,7 +590,7 @@ static const struct of_device_id mtk_smi_larb_of_ids[] = {
 	{.compatible = "mediatek,mt8189-smi-larb", .data = &mtk_smi_larb_mt8189},
 	{.compatible = "mediatek,mt8192-smi-larb", .data = &mtk_smi_larb_mt8192},
 	{.compatible = "mediatek,mt8195-smi-larb", .data = &mtk_smi_larb_mt8195},
-	{.compatible = "mediatek,mt8695-smi-larb", .data = &mtk_smi_larb_mt8695},
+	{.compatible = "mediatek,mt8695-smi-larb", .data = &mtk_smi_larb_mt2712},
 	{}
 };
 MODULE_DEVICE_TABLE(of, mtk_smi_larb_of_ids);
