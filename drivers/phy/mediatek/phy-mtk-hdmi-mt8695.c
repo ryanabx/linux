@@ -2,10 +2,8 @@
 /*
  * MediaTek MT8695 HDMI 2.0 PHY
  *
- * The register layout and sequences follow MediaTek's MT8695 HDMI driver.
  * Only TMDS rates below 1.65 Gbps (up to 1080p60 with 8-bit colour) are
- * supported so far; the higher bands need further drive and impedance
- * settings, some of them from efuses.
+ * supported; higher ones need other drive and impedance settings.
  */
 
 #include <linux/bitfield.h>
@@ -74,7 +72,7 @@
 #define HDMI_ANA_CTL		0x7c
 #define  REG_ANA_HDMI20_FIFO_EN	BIT(16)
 
-/* The rows of MediaTek's PLL tables for 8-bit colour */
+/* PLL settings by TMDS clock rate, for 8-bit colour */
 struct mtk_hdmi_pll_row {
 	unsigned long max_rate;
 	u8 tx_posdiv;
@@ -119,7 +117,6 @@ static const struct mtk_hdmi_pll_row *mtk_hdmi_pll_find(unsigned long rate)
 	return NULL;
 }
 
-/* vTmdsPresetOn(): the PLL, then the serializer; the drivers come later */
 static int mtk_hdmi_pll_prepare(struct clk_hw *hw)
 {
 	struct mtk_hdmi_phy *hdmi_phy = to_mtk_hdmi_phy(hw);
@@ -145,7 +142,6 @@ static int mtk_hdmi_pll_prepare(struct clk_hw *hw)
 	return 0;
 }
 
-/* vTxSignalOnOff(OFF) after the drivers */
 static void mtk_hdmi_pll_unprepare(struct clk_hw *hw)
 {
 	struct mtk_hdmi_phy *hdmi_phy = to_mtk_hdmi_phy(hw);
@@ -185,14 +181,12 @@ static int mtk_hdmi_pll_set_rate(struct clk_hw *hw, unsigned long rate,
 	dev_dbg(hdmi_phy->dev, "%s: %lu Hz, parent: %lu Hz\n", __func__,
 		rate, parent_rate);
 
-	/* hdmitx_confighdmisetting() */
 	mtk_phy_set_bits(base + HDMI_ANA_CTL, REG_ANA_HDMI20_FIFO_EN);
 	mtk_phy_clear_bits(base + HDMI20_CLK_CFG, REG_TXC_DIV);
 	writel(0x0800009c, base + HDMI20_PLL_CFG_2);
 	writel(0x00480000, base + HDMI20_PLL_CFG_3);
 	mtk_phy_update_field(base + HDMI20_CFG_7, RG_CFG7_ANA, 0x1ff4);
 
-	/* vSetHDMITxPLL(): the TMDS clock from its reference */
 	mtk_phy_update_field(base + HDMI20_PLL_CFG_0, RG_PLL_BAND, 0x37);
 	mtk_phy_update_bits(base + HDMI20_PLL_CFG_1,
 			    RG_PLL_BC | RG_PLL_BP | RG_PLL_BP2 | RG_PLL_BR |
@@ -264,11 +258,8 @@ static void mtk_hdmi_phy_disable_tmds(struct mtk_hdmi_phy *hdmi_phy)
 }
 
 /*
- * The PLL runs its reference times 40 and divides by 10 << TX_POSDIV for
- * the TMDS clock, so each row needs its own reference: TVDPLL / 8 for the
- * HD rates, OSDPLL / 12 (54 MHz) for 27 MHz, as MediaTek's driver selects
- * with HDMITX20_CKSEL. Pick the parent of that mux that runs closest to
- * the rate needed; it can't be left to clk_set_rate(), which could retune
+ * The TMDS clock is the reference times 40, divided by 10 << TX_POSDIV. Pick
+ * the reference's parent that fits the rate here: clk_set_rate() could retune
  * TVDPLL, the pixel clock, instead.
  */
 static int mtk_hdmi_pll_select_ref(struct mtk_hdmi_phy *hdmi_phy,
@@ -301,10 +292,9 @@ static int mtk_hdmi_pll_select_ref(struct mtk_hdmi_phy *hdmi_phy,
 		return -EINVAL;
 	}
 
-	return clk_hw_set_parent(mux, best);
+	return clk_set_parent(mux->clk, best->clk);
 }
 
-/* The PLL makes the TMDS clock; its rate can only change while it is off */
 static int mtk_hdmi_phy_configure(struct phy *phy, union phy_configure_opts *opts)
 {
 	struct mtk_hdmi_phy *hdmi_phy = phy_get_drvdata(phy);
