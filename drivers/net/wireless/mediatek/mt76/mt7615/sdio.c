@@ -201,11 +201,7 @@ static int mt7663s_suspend(struct device *dev)
 	struct mt7615_dev *mdev = sdio_get_drvdata(func);
 	int err;
 
-	/*
-	 * Park the TX worker before handing the chip to the firmware: run
-	 * while the firmware owns it, it queues the PM wake work, which
-	 * takes the chip back in the middle of the sleep.
-	 */
+	/* The TX worker would take the chip back from the firmware. */
 	mt76_worker_disable(&mdev->mt76.tx_worker);
 
 	if (!test_bit(MT76_STATE_SUSPEND, &mdev->mphy.state) &&
