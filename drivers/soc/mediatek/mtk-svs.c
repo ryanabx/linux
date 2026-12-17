@@ -2197,10 +2197,7 @@ static bool svs_mt8695_efuse_parsing(struct svs_platform *svsp,
 	if (!(svsp->efuse[1] & BIT(7)))
 		goto remove_mt8695_svsb_mon_mode;
 
-	/*
-	 * Thermal efuse parsing: the CPU bank's sensor is TS_MCU1, and the
-	 * slope is 165 (x10 here) where MT8183's is 153.4.
-	 */
+	/* Thermal efuse parsing */
 	adc_ge_t = svsp->tefuse[0] & GENMASK(9, 0);
 	adc_oe_t = (svsp->tefuse[0] >> 10) & GENMASK(9, 0);
 	degc_cali = (svsp->tefuse[0] >> 20) & GENMASK(5, 0);
@@ -2222,8 +2219,7 @@ static bool svs_mt8695_efuse_parsing(struct svs_platform *svsp,
 	if (adc_cali_en_t == 0 ||
 	    adc_ge_t < 265 || adc_ge_t > 758 ||
 	    adc_oe_t < 265 || adc_oe_t > 758 ||
-	    o_vtsmcu1 < -8 || o_vtsmcu1 > 484 ||
-	    degc_cali < 1 || degc_cali > 63) {
+	    o_vtsmcu1 > 484 || degc_cali < 1) {
 		dev_err(svsp->dev, "bad thermal efuse, no mon mode\n");
 		goto remove_mt8695_svsb_mon_mode;
 	}
@@ -2317,7 +2313,7 @@ static int svs_mt8695_platform_probe(struct svs_platform *svsp)
 	u32 idx;
 	int ret;
 
-	dev = svs_add_device_link(svsp, "thermal");
+	dev = svs_add_device_link(svsp, "thermal-sensor");
 	if (IS_ERR(dev))
 		return dev_err_probe(svsp->dev, PTR_ERR(dev),
 				     "failed to get thermal device\n");
