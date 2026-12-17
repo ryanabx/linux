@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * MediaTek MT6393 PMIC regulator driver
- *
- * The MT6393 is an I2C power management IC with four bucks and an LDO.
- * Only the first buck (VPROC, the CPU supply) is adjustable; the others
- * have fixed outputs and can only be switched.
  */
 
 #include <linux/bits.h>
@@ -15,7 +11,6 @@
 #include <linux/regulator/driver.h>
 
 #define MT6393_PRODUCT_ID		0x00
-#define MT6393_MANUFACTURE_ID		0x01
 #define MT6393_REVISION_NUMBER		0x02
 #define MT6393_CH1_VID_SETTING		0x06
 #define MT6393_INTERNAL_ENABLE		0x08
