@@ -83,11 +83,4 @@
 #define M4U_PORT_VDEC_LAT_TILE_EXT	MTK_M4U_ID(7, 4)
 #define M4U_PORT_VDEC_LAT_WDMA_EXT	MTK_M4U_ID(7, 5)
 
-/*
- * larb8: display NR, rotation and deinterlace; the MMU is enabled per direction for the
- * whole larb, not per port
- */
-#define M4U_PORT_IOMMU_READ		MTK_M4U_ID(8, 0)
-#define M4U_PORT_IOMMU_WRITE		MTK_M4U_ID(8, 1)
-
 #endif
