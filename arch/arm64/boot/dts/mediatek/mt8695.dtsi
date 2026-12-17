@@ -470,7 +470,7 @@
 			status = "disabled";
 		};
 
-		thermal: thermal@1100b000 {
+		thermal: thermal-sensor@1100b000 {
 			compatible = "mediatek,mt8695-thermal";
 			reg = <0 0x1100b000 0 0x1000>;
 			interrupts = <GIC_SPI 110 IRQ_TYPE_LEVEL_LOW>;
