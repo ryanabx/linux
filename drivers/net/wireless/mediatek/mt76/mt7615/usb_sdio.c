@@ -150,12 +150,7 @@ static void mt7663_usb_sdio_rate_work(struct work_struct *work)
 	list_for_each_entry_safe(wrd, wrd_next, &wrd_list, node) {
 		list_del(&wrd->node);
 
-		/*
-		 * From mt7615_suspend() until mt7615_resume() has resumed the
-		 * host interface, the firmware doesn't answer: drop the update
-		 * (rate control sends new ones) rather than wait 20 s for each
-		 * register access. MT76_STATE_SUSPEND changes under the mutex.
-		 */
+		/* MT76_STATE_SUSPEND changes under the mutex: check it again. */
 		if (!mt7663_usb_sdio_suspended(dev)) {
 			mt7615_mutex_acquire(dev);
 			if (!mt7663_usb_sdio_suspended(dev))
@@ -171,7 +166,6 @@ bool mt7663_usb_sdio_tx_status_data(struct mt76_dev *mdev, u8 *update)
 {
 	struct mt7615_dev *dev = container_of(mdev, struct mt7615_dev, mt76);
 
-	/* As in the rate work: the firmware doesn't answer while suspended */
 	if (mt7663_usb_sdio_suspended(dev))
 		return false;
 
