@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017 MediaTek Inc.
- *
- * Pin tables from the MT8695 vendor kernel; driver structure follows
- * pinctrl-mt2712.c.
  */
 
 #include <dt-bindings/pinctrl/mt65xx.h>
@@ -283,8 +280,6 @@ static const struct mtk_pin_drv_grp mt8695_pin_drv[] = {
 	MTK_PIN_DRV_GRP(69, 0xbf0, 4, 0),
 	MTK_PIN_DRV_GRP(70, 0xbf0, 4, 0),
 	MTK_PIN_DRV_GRP(71, 0xbf0, 8, 0),
-	MTK_PIN_DRV_GRP(72, 0xb70, 0, 1),
-	MTK_PIN_DRV_GRP(73, 0xb70, 0, 1),
 	MTK_PIN_DRV_GRP(74, 0xb70, 4, 0),
 	MTK_PIN_DRV_GRP(75, 0xb70, 4, 0),
 	MTK_PIN_DRV_GRP(76, 0xb50, 0, 0),
