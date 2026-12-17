@@ -594,7 +594,33 @@ static const struct mtk_thermal_data mt8365_thermal_data = {
 	.apmixed_buffer_ctl_set = 0,
 };
 
-static int mtk_thermal_extract_efuse_mt8695(struct mtk_thermal *mt, u32 *buf);
+static int mtk_thermal_extract_efuse_mt8695(struct mtk_thermal *mt, u32 *buf)
+{
+	s32 adc_ge = CALIB_BUF0_ADC_GE_MT8695(buf[0]);
+
+	/*
+	 * raw_to_mcelsius_v1() takes the gain error in units of 1/10000; the
+	 * fuse holds it in codes of the 12-bit ADC, offset by 512.
+	 */
+	mt->adc_ge = 0;
+	if (!CALIB_BUF1_VALID_MT8695(buf[1]))
+		return -EINVAL;
+
+	mt->adc_ge = (adc_ge - 512) * 10000 / 4096;
+	mt->degc_cali = CALIB_BUF0_DEGC_CALI_MT8695(buf[0]);
+	mt->vts[VTS1] = CALIB_BUF1_VTS_TS1_MT8695(buf[1]);
+	mt->vts[VTS2] = CALIB_BUF1_VTS_TS2_MT8695(buf[1]);
+	mt->vts[VTS3] = CALIB_BUF2_VTS_TS3_MT8695(buf[2]);
+
+	if (!CALIB_BUF1_ID_MT8695(buf[1]))
+		mt->o_slope = 0;
+	else if (CALIB_BUF1_O_SLOPE_SIGN_MT8695(buf[1]))
+		mt->o_slope = -CALIB_BUF0_O_SLOPE_MT8695(buf[0]);
+	else
+		mt->o_slope = CALIB_BUF0_O_SLOPE_MT8695(buf[0]);
+
+	return 0;
+}
 
 static const struct mtk_thermal_data mt8695_thermal_data = {
 	.auxadc_channel = MT8365_TEMP_AUXADC_CHANNEL,
@@ -1111,31 +1137,6 @@ static int mtk_thermal_extract_efuse_v3(struct mtk_thermal *mt, u32 *buf)
 
 	if (CALIB_BUF1_ID_V3(buf[1]) == 0)
 		mt->o_slope = 0;
-
-	return 0;
-}
-
-static int mtk_thermal_extract_efuse_mt8695(struct mtk_thermal *mt, u32 *buf)
-{
-	if (!CALIB_BUF1_VALID_MT8695(buf[1]))
-		return -EINVAL;
-
-	/*
-	 * raw_to_mcelsius_v1() takes the gain error in units of 1/10000; the
-	 * fuse holds it in codes of the 12-bit ADC, offset by 512.
-	 */
-	mt->adc_ge = (CALIB_BUF0_ADC_GE_MT8695(buf[0]) - 512) * 10000 / 4096;
-	mt->degc_cali = CALIB_BUF0_DEGC_CALI_MT8695(buf[0]);
-	mt->vts[VTS1] = CALIB_BUF1_VTS_TS1_MT8695(buf[1]);
-	mt->vts[VTS2] = CALIB_BUF1_VTS_TS2_MT8695(buf[1]);
-	mt->vts[VTS3] = CALIB_BUF2_VTS_TS3_MT8695(buf[2]);
-
-	if (!CALIB_BUF1_ID_MT8695(buf[1]))
-		mt->o_slope = 0;
-	else if (CALIB_BUF1_O_SLOPE_SIGN_MT8695(buf[1]))
-		mt->o_slope = -CALIB_BUF0_O_SLOPE_MT8695(buf[0]);
-	else
-		mt->o_slope = CALIB_BUF0_O_SLOPE_MT8695(buf[0]);
 
 	return 0;
 }
