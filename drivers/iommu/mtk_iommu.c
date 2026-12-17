@@ -1928,10 +1928,6 @@ static const struct mtk_iommu_plat_data mt8365_data = {
 	.larbid_remap	= {{0}, {1}, {2}, {3}, {4}, {5}}, /* Linear mapping. */
 };
 
-/*
- * The MT2712 M4U, but only one of them, so no shared page table; larb2 is
- * missing and larb8 (bdpsys) takes its ID.
- */
 static const struct mtk_iommu_plat_data mt8695_data = {
 	.m4u_plat     = M4U_MT8695,
 	.flags        = HAS_BCLK | RESET_AXI | WR_THROT_EN | MTK_IOMMU_TYPE_MM,
@@ -1940,7 +1936,7 @@ static const struct mtk_iommu_plat_data mt8695_data = {
 	.iova_region_nr = ARRAY_SIZE(single_domain),
 	.banks_num    = 1,
 	.banks_enable = {true},
-	.larbid_remap = {{0}, {1}, {8}, {3}, {4}, {5}, {6}, {7}},
+	.larbid_remap = {{0}, {1}, {8}, {3}, {4}, {5}, {6}, {7}}, /* No larb2. */
 };
 
 static const struct of_device_id mtk_iommu_of_ids[] = {
