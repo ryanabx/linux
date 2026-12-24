@@ -341,6 +341,15 @@
 	};
 };
 
+/* The CPU PLLs ignore a request for the highest rate and keep the old one. */
+&cluster0_opp {
+	/delete-node/ opp-1703000000;
+};
+
+&cluster1_opp {
+	/delete-node/ opp-2106000000;
+};
+
 &cpu0 {
 	proc-supply = <&mt6397_vpca15_reg>;
 };
