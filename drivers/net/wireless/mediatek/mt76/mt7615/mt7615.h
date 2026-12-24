@@ -450,7 +450,11 @@ static inline u32 mt7615_tx_mcu_int_mask(struct mt7615_dev *dev)
 static inline unsigned long
 mt7615_get_macwork_timeout(struct mt7615_dev *dev)
 {
-	return dev->pm.enable ? HZ / 3 : HZ / 10;
+	/* on SDIO, each register read is a round trip to the MCU */
+	if (dev->pm.enable || mt76_is_sdio(&dev->mt76))
+		return HZ / 3;
+
+	return HZ / 10;
 }
 
 void mt7615_dma_reset(struct mt7615_dev *dev);
