@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * MT6391 (MT6397 PMIC) audio codec registers
+ * MT6391 PMIC (an MT6397 variant) audio codec registers
  *
  * The analogue registers are in <linux/mfd/mt6397/registers.h>; this adds
  * the PMIC's audio digital block and the fields the codec driver uses. Field
@@ -14,22 +14,6 @@
 #define __MT6391_H__
 
 #include <linux/bits.h>
-
-#define MT6397_TOP_RST_CON_SET		0x0116
-#define MT6397_TOP_RST_CON_CLR		0x0118
-
-/* Accessory detection (ACCDET) */
-#define MT6397_ACCDET_CON0		0x0584
-#define MT6397_ACCDET_CON1		0x0586
-#define MT6397_ACCDET_CON2		0x0588
-#define MT6397_ACCDET_CON3		0x058a
-#define MT6397_ACCDET_CON4		0x058c
-#define MT6397_ACCDET_CON5		0x058e
-#define MT6397_ACCDET_CON6		0x0590
-#define MT6397_ACCDET_CON7		0x0592
-#define MT6397_ACCDET_CON9		0x0596
-#define MT6397_ACCDET_CON11		0x059a
-#define MT6397_ACCDET_CON13		0x059e
 
 /* Audio digital block */
 #define MT6397_AFE_UL_DL_CON0		0x4000
@@ -47,10 +31,6 @@
 #define MT6397_RG_SPK_CK_PDN		BIT(2)
 #define MT6397_RG_SPK_PWM_DIV_PDN	BIT(9)
 #define MT6397_RG_SPK_DIV_PDN		BIT(10)
-#define MT6397_RG_ACCDET_CK_PDN		BIT(14)
-
-/* TOP_RST_CON */
-#define MT6397_RG_ACCDET_RST		BIT(4)
 
 /* TOP_CKCON1 */
 #define MT6397_RG_CLKSQ_EN		BIT(4)
@@ -173,28 +153,6 @@
 
 /* NCP_CLKDIV_CON1 */
 #define MT6397_RG_PWD_NCP		BIT(0)
-
-/* ACCDET_CON1 */
-#define MT6397_ACCDET_EN		BIT(0)
-
-/* ACCDET_CON2 */
-#define MT6397_ACCDET_CMP_EN		BIT(0)
-#define MT6397_ACCDET_VTH_EN		BIT(1)
-#define MT6397_ACCDET_MBIAS_EN		BIT(2)
-#define MT6397_ACCDET_CMP_PWM_IDLE	BIT(4)
-#define MT6397_ACCDET_VTH_PWM_IDLE	BIT(5)
-#define MT6397_ACCDET_MBIAS_PWM_IDLE	BIT(6)
-
-/* ACCDET_CON5 */
-#define MT6397_ACCDET_FALL_DELAY	BIT(15)
-#define MT6397_ACCDET_RISE_DELAY	GENMASK(14, 0)
-
-/* ACCDET_CON11 */
-#define MT6397_ACCDET_IRQ		BIT(0)
-#define MT6397_ACCDET_IRQ_CLR		BIT(8)
-
-/* ACCDET_CON13 */
-#define MT6397_ACCDET_MEM_IN		GENMASK(7, 6)
 
 /* AFE_DL_SRC2_CON0_H */
 #define MT6397_DL_2_INPUT_MODE		GENMASK(15, 12)
